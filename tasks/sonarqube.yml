@@ -1,0 +1,133 @@
+---
+- name: Validate database password
+  ansible.builtin.assert:
+    that:
+      - sonarqube_db_password | length >= 16
+    fail_msg: "Set SONAR_DB_PASSWORD before running the playbook."
+  no_log: true
+
+- name: Install required packages
+  ansible.builtin.apt:
+    name:
+      - openjdk-21-jdk
+      - postgresql
+      - postgresql-contrib
+      - python3-psycopg2
+      - unzip
+      - acl
+    state: present
+    update_cache: yes
+
+- name: Start and enable PostgreSQL
+  ansible.builtin.service:
+    name: postgresql
+    state: started
+    enabled: yes
+
+- name: Create PostgreSQL user
+  community.postgresql.postgresql_user:
+    name: "{{ sonarqube_db_user }}"
+    password: "{{ sonarqube_db_password }}"
+    state: present
+  become_user: postgres
+  no_log: true
+
+- name: Create SonarQube database
+  community.postgresql.postgresql_db:
+    name: "{{ sonarqube_db_name }}"
+    owner: "{{ sonarqube_db_user }}"
+    encoding: UTF8
+    state: present
+  become_user: postgres
+
+- name: Configure Linux kernel parameters
+  ansible.posix.sysctl:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+    state: present
+    reload: yes
+  loop:
+    - name: vm.max_map_count
+      value: "524288"
+    - name: fs.file-max
+      value: "131072"
+
+- name: Create SonarQube system user
+  ansible.builtin.user:
+    name: sonar
+    system: yes
+    shell: /usr/sbin/nologin
+    create_home: no
+
+- name: Download SonarQube
+  ansible.builtin.get_url:
+    url: "https://binaries.sonarsource.com/Distribution/sonarqube/sonarqube-{{ sonarqube_version }}.zip"
+    dest: "/tmp/sonarqube-{{ sonarqube_version }}.zip"
+    mode: '0644'
+
+- name: Extract SonarQube
+  ansible.builtin.unarchive:
+    src: "/tmp/sonarqube-{{ sonarqube_version }}.zip"
+    dest: /opt
+    remote_src: yes
+    creates: "/opt/sonarqube-{{ sonarqube_version }}/bin"
+
+- name: Create SonarQube symbolic link
+  ansible.builtin.file:
+    src: "/opt/sonarqube-{{ sonarqube_version }}"
+    dest: "{{ sonarqube_install_dir }}"
+    state: link
+
+- name: Set SonarQube ownership
+  ansible.builtin.file:
+    path: "/opt/sonarqube-{{ sonarqube_version }}"
+    owner: sonar
+    group: sonar
+    recurse: yes
+
+- name: Configure SonarQube
+  ansible.builtin.copy:
+    dest: "{{ sonarqube_install_dir }}/conf/sonar.properties"
+    owner: sonar
+    group: sonar
+    mode: '0600'
+    content: |
+      sonar.jdbc.username={{ sonarqube_db_user }}
+      sonar.jdbc.password={{ sonarqube_db_password }}
+      sonar.jdbc.url=jdbc:postgresql://localhost:5432/{{ sonarqube_db_name }}
+      sonar.web.host=127.0.0.1
+      sonar.web.port={{ sonarqube_port }}
+  register: sonar_config
+  no_log: true
+
+- name: Create SonarQube systemd service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/sonarqube.service
+    mode: '0644'
+    content: |
+      [Unit]
+      Description=SonarQube Service
+      After=network.target postgresql.service
+
+      [Service]
+      Type=simple
+      User=sonar
+      Group=sonar
+      ExecStart={{ sonarqube_install_dir }}/bin/linux-x86-64/sonar.sh console
+      Restart=on-failure
+      LimitNOFILE=131072
+      LimitNPROC=8192
+      TimeoutStopSec=120
+      SuccessExitStatus=143
+
+      [Install]
+      WantedBy=multi-user.target
+  register: sonar_service
+
+- name: Start and enable SonarQube
+  ansible.builtin.systemd:
+    name: sonarqube
+    daemon_reload: yes
+    enabled: yes
+    state: "{{ 'restarted' if sonar_config.changed or sonar_service.changed else 'started' }}"
+

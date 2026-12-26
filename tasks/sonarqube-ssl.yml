@@ -1,0 +1,24 @@
+- name: Install Certbot
+  ansible.builtin.apt:
+    name:
+      - certbot
+      - python3-certbot-nginx
+    state: present
+
+- name: Generate SSL certificate for SonarQube
+  ansible.builtin.command: >
+    certbot --nginx
+    -d {{ sonarqube_domain }}
+    --email {{ ssl_email }}
+    --agree-tos
+    --non-interactive
+    --redirect
+    --keep-until-expiring
+  register: sonarqube_ssl
+  changed_when: "'Successfully deployed certificate' in sonarqube_ssl.stdout"
+
+- name: Enable Certbot automatic renewal
+  ansible.builtin.systemd:
+    name: certbot.timer
+    state: started
+    enabled: yes

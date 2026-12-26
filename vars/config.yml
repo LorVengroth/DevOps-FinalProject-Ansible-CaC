@@ -1,0 +1,36 @@
+# Jenkins
+jenkins_port: 8080
+
+# Portainer
+portainer_port: 9443
+
+# Traefik
+traefik_http_port: 80
+traefik_https_port: 443
+traefik_dashboard_port: 8080
+
+# SonarQube
+sonarqube_port: 9000
+# SonarQube configuration
+sonarqube_version: "26.12.0.136340"
+sonarqube_install_dir: /opt/sonarqube
+sonarqube_db_name: sonar
+sonarqube_db_user: sonar
+sonarqube_db_password: "{{ lookup('env', 'SONAR_DB_PASSWORD') }}"
+
+# Nginx
+nginx_http_port: 80
+nginx_https_port: 443
+
+# Domain name
+jenkins_domain: jenkins.lorvengroth.cfd
+sonarqube_domain: sonarqube.lorvengroth.cfd
+
+# Machine B Domains
+portainer_domain: portainer.lorvengroth.cfd
+traefik_domain: traefik.lorvengroth.cfd
+
+ssl_email: lorvengrothofficial@gmail.com
+
+# Traefik Basic Authentication
+traefik_auth: "{{ lookup('env', 'TRAEFIK_AUTH') }}"

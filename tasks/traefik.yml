@@ -1,0 +1,71 @@
+- name: Validate Traefik authentication
+  ansible.builtin.assert:
+    that:
+      - traefik_auth | length > 0
+      - traefik_auth.startswith('admin:$2')
+    fail_msg: "Please export TRAEFIK_AUTH first."
+  no_log: true
+
+- name: Create Traefik network
+  community.docker.docker_network:
+    name: traefik-network
+    state: present
+
+- name: Create Traefik configuration directory
+  ansible.builtin.file:
+    path: /opt/traefik
+    state: directory
+    mode: '0755'
+
+- name: Create SSL certificate storage
+  ansible.builtin.file:
+    path: /opt/traefik/acme.json
+    state: touch
+    mode: '0600'
+    access_time: preserve
+    modification_time: preserve
+
+- name: Create and start Traefik container
+  community.docker.docker_container:
+    name: traefik
+    image: traefik:v3
+    state: started
+    restart_policy: always
+
+    command:
+      - "--api.dashboard=true"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.websecure.address=:443"
+
+      - "--entrypoints.web.http.redirections.entrypoint.to=websecure"
+      - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
+
+      - "--certificatesresolvers.letsencrypt.acme.email={{ ssl_email }}"
+      - "--certificatesresolvers.letsencrypt.acme.storage=/etc/traefik/acme.json"
+      - "--certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web"
+
+    published_ports:
+      - "{{ traefik_http_port }}:80"
+      - "{{ traefik_https_port }}:443"
+
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /opt/traefik:/etc/traefik
+
+    networks:
+      - name: traefik-network
+
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.dashboard.rule: "Host(`{{ traefik_domain }}`)"
+      traefik.http.routers.dashboard.entrypoints: "websecure"
+      traefik.http.routers.dashboard.tls: "true"
+      traefik.http.routers.dashboard.tls.certresolver: "letsencrypt"
+      traefik.http.routers.dashboard.service: "api@internal"
+      traefik.http.routers.dashboard.middlewares: "dashboard-auth"
+      traefik.http.middlewares.dashboard-auth.basicauth.users: "{{ traefik_auth }}"
+
+  no_log: true

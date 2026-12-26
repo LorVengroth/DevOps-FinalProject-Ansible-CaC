@@ -1,0 +1,39 @@
+---
+- name: Configure Machine A
+  hosts: machine_a
+  become: yes
+  vars_files:
+    - vars/config.yml
+
+  tasks:
+    - import_tasks: tasks/docker.yml
+    - import_tasks: tasks/jenkins.yml
+    - import_tasks: tasks/nginx.yml
+    - import_tasks: tasks/jenkins-proxy.yml
+    - import_tasks: tasks/jenkins-ssl.yml
+
+
+- name: Configure Machine B
+  hosts: machine_b
+  become: yes
+  vars_files:
+    - vars/config.yml
+
+  tasks:
+    - import_tasks: tasks/docker.yml
+    - import_tasks: tasks/traefik.yml
+    - import_tasks: tasks/portainer.yml
+
+
+- name: Configure Machine C
+  hosts: machine_c
+  become: yes
+  vars_files:
+    - vars/config.yml
+
+  tasks:
+    - import_tasks: tasks/nginx.yml
+    - import_tasks: tasks/sonarqube.yml
+    - import_tasks: tasks/sonarqube-proxy.yml
+    - import_tasks: tasks/sonarqube-ssl.yml
+
